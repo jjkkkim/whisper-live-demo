@@ -1,0 +1,26 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {Segmenter, Queue, Resampler} from './core.mjs';
+const tone=(n,v=.1)=>new Float32Array(n).fill(v);
+test('emits a partial during speech and a final after silence',()=>{
+ const s=new Segmenter(); const out=[];
+ for(let i=0;i<17;i++) out.push(...s.feed(tone(1600)));
+ assert.equal(out[0].kind,'partial');
+ for(let i=0;i<7;i++) out.push(...s.feed(tone(1600,0)));
+ assert.deepEqual(out.map(x=>[x.id,x.kind]),[[1,'partial'],[1,'final']]);
+ assert.equal(s.finish().length,0);
+});
+test('stop flushes last words only once',()=>{
+ const s=new Segmenter(); s.feed(tone(1600));s.feed(tone(1600));
+ assert.equal(s.finish()[0].kind,'final');assert.deepEqual(s.finish(),[]);
+});
+test('queue drops stale partials and prioritizes final captions',()=>{
+ const q=new Queue();q.add({id:1,kind:'partial'}); const inFlight=q.next();
+ q.add({id:1,kind:'final'});q.add({id:2,kind:'partial',text:'old'});q.add({id:2,kind:'partial',text:'new'});
+ assert.equal(q.show(inFlight),false);assert.equal(q.next().kind,'final');assert.equal(q.next().text,'new');
+});
+test('resamples continuously across Web Audio frames',()=>{
+ const r=new Resampler(48000);const out=[];
+ for(let i=0;i<375;i++) r.feed(tone(128,.25),x=>out.push(x));
+ assert.equal(out.length,16000);assert.equal(out[15999],.25);
+});

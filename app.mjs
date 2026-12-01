@@ -1,0 +1,78 @@
+import {Segmenter,Queue} from './core.mjs';
+const $=id=>document.getElementById(id);
+const start=$('start'),stop=$('stop'),language=$('language'),status=$('status'),partial=$('partial'),final=$('final');
+let worker, run=null, state='idle';
+function ui(next,text){ state=next; status.textContent=text; start.disabled=next!=='idle'; stop.disabled=next!=='recording'; language.disabled=next!=='idle'; }
+function release(r){
+  r.stream?.getTracks().forEach(t=>t.stop());
+  if(r.mic){r.mic.port.onmessage=null;r.mic.disconnect();}
+  if(r.ctx && r.ctx.state!=='closed') void r.ctx.close().catch(()=>{});
+}
+function fail(message){
+  if(run) release(run); run=null; partial.textContent=''; worker?.terminate(); worker=null;
+  ui('idle',`실행하지 못했습니다: ${message}`);
+}
+async function capture(r){
+  try {
+    if(!navigator.mediaDevices?.getUserMedia) throw new Error('HTTPS 및 마이크를 지원하는 브라우저가 필요합니다.');
+    ui('loading','마이크 권한을 허용해 주세요.');
+    r.stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});
+    r.ctx=new AudioContext();
+    await r.ctx.audioWorklet.addModule(new URL('./mic.mjs',import.meta.url));
+    r.mic=new AudioWorkletNode(r.ctx,'pcm-mic');
+    r.mic.port.onmessage=({data})=>{ if(run!==r || state!=='recording')return;
+      for(const item of r.segmenter.feed(data)) enqueue(r,item);
+    };
+    const mute=r.ctx.createGain();mute.gain.value=0;
+    r.ctx.createMediaStreamSource(r.stream).connect(r.mic).connect(mute).connect(r.ctx.destination);
+    await r.ctx.resume();
+    ui('recording','듣고 있습니다.');
+  } catch(e){ if(run===r) fail(e.message); }
+}
+function enqueue(r,item){
+  if(item.kind==='final') partial.textContent='';
+  // Keep the UI responsive on PCs that cannot transcribe at recording speed.
+  if(item.kind==='final' && r.queue.finals.length>=12){ fail('이 PC에서 자막 처리 속도가 녹음을 따라가지 못했습니다.'); return; }
+  r.queue.add(item);
+  pump(r);
+}
+function pump(r){
+  if(run!==r || r.current)return;
+  const item=r.queue.next();
+  if(!item){ if(state==='stopping'){run=null;ui('idle','녹음을 마쳤습니다.');} return; }
+  r.current=item;
+  worker.postMessage({type:'infer',audio:item.audio,language:r.language},[item.audio.buffer]);
+}
+function onMessage({data}){
+  const r=run;if(!r)return;
+  if(data.type==='failure')return fail(data.message);
+  if(data.type==='progress' && state==='loading')status.textContent=`모델 다운로드 중: ${data.file||''} (${data.percent}%)`;
+  if(data.type==='ready') {void capture(r);return;}
+  if(data.type==='text' && r.current){
+    const item=r.current;r.current=null;
+    if(item.kind==='final' && data.text){const row=document.createElement('p');row.textContent=data.text;final.append(row);}
+    else if(state==='recording' && r.queue.show(item))partial.textContent=data.text;
+    pump(r);
+  }
+}
+start.onclick=()=>{
+  if(state!=='idle')return;
+  run={segmenter:new Segmenter(),queue:new Queue(),current:null,language:language.value};
+  partial.textContent='';
+  ui('loading','Whisper 모델을 불러오는 중입니다.');
+  if(worker){void capture(run);return;}
+  try{
+    worker=new Worker(new URL('./asr.mjs',import.meta.url),{type:'module'});
+    worker.onmessage=onMessage;worker.onerror=e=>fail(e.message||'Whisper 작업자를 불러오지 못했습니다.');
+    worker.postMessage({type:'load'});
+  } catch(e){fail(e.message);}
+};
+stop.onclick=()=>{
+  if(state!=='recording'||!run)return;
+  const r=run;
+  ui('stopping','마지막 발화를 처리하고 있습니다.');
+  release(r);partial.textContent='';
+  for(const item of r.segmenter.finish())enqueue(r,item);
+  pump(r);
+};
+window.addEventListener('pagehide',()=>{if(run)release(run);worker?.terminate();worker=null;run=null;ui('idle','시작을 누르면 모델을 불러옵니다.');});
