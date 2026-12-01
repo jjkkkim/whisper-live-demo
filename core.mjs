@@ -41,5 +41,5 @@ export class Queue {
     else if(item.id>this.closed) this.partial=item;
   }
   next() { if(this.finals.length) return this.finals.shift(); const out=this.partial; this.partial=null; return out; }
-  show(item) { return item.kind==='final'||(item.id===this.latest && item.id>this.closed && this.partial?.id!==item.id); }
+  show(item) { return item.kind==='final'||(item.id===this.latest && item.id>this.closed); }
 }

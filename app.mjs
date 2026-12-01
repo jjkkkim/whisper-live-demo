@@ -17,7 +17,7 @@ async function capture(r){
     if(!navigator.mediaDevices?.getUserMedia) throw new Error('HTTPS 및 마이크를 지원하는 브라우저가 필요합니다.');
     ui('loading','마이크 권한을 허용해 주세요.');
     r.stream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true}});
-    r.ctx=new AudioContext();
+    if(run!==r){release(r);return;}
     await r.ctx.audioWorklet.addModule(new URL('./mic.mjs',import.meta.url));
     r.mic=new AudioWorkletNode(r.ctx,'pcm-mic');
     r.mic.port.onmessage=({data})=>{ if(run!==r || state!=='recording')return;
@@ -60,8 +60,10 @@ start.onclick=()=>{
   run={segmenter:new Segmenter(),queue:new Queue(),current:null,language:language.value};
   partial.textContent='';
   ui('loading','Whisper 모델을 불러오는 중입니다.');
-  if(worker){void capture(run);return;}
   try{
+    run.ctx=new AudioContext();
+    void run.ctx.resume().catch(()=>{});
+    if(worker){void capture(run);return;}
     worker=new Worker(new URL('./asr.mjs',import.meta.url),{type:'module'});
     worker.onmessage=onMessage;worker.onerror=e=>fail(e.message||'Whisper 작업자를 불러오지 못했습니다.');
     worker.postMessage({type:'load'});

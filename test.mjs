@@ -19,6 +19,10 @@ test('queue drops stale partials and prioritizes final captions',()=>{
  q.add({id:1,kind:'final'});q.add({id:2,kind:'partial',text:'old'});q.add({id:2,kind:'partial',text:'new'});
  assert.equal(q.show(inFlight),false);assert.equal(q.next().kind,'final');assert.equal(q.next().text,'new');
 });
+test('shows a completed partial during the same ongoing segment even if another is pending',()=>{
+ const q=new Queue();q.add({id:1,kind:'partial'});const first=q.next();q.add({id:1,kind:'partial'});
+ assert.equal(q.show(first),true);
+});
 test('resamples continuously across Web Audio frames',()=>{
  const r=new Resampler(48000);const out=[];
  for(let i=0;i<375;i++) r.feed(tone(128,.25),x=>out.push(x));
