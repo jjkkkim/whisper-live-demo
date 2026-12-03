@@ -1,10 +1,16 @@
-import {Segmenter,Queue} from './core.mjs';
+import {CaptionSession,Segmenter,Queue} from './core.mjs';
 const $=id=>document.getElementById(id);
 const start=$('start'),stop=$('stop'),language=$('language'),status=$('status'),partial=$('partial'),final=$('final');
 const studio=$('studio'),latest=$('latest'),wave=$('wave');
+const tools=$('caption-tools'),feedback=$('caption-feedback');
 const bars=Array.from({length:64},()=>wave.appendChild(document.createElement('span')));
-let worker, run=null, state='idle';
-function ui(next,text){ state=next; studio.dataset.state=next; status.textContent=text; start.disabled=next!=='idle'; stop.disabled=next!=='recording'; language.disabled=next!=='idle'; }
+let worker, run=null, state='idle', captions=new CaptionSession();
+function ui(next,text){
+  state=next; studio.dataset.state=next; status.textContent=text;
+  start.disabled=next!=='idle'; stop.disabled=next!=='recording'; language.disabled=next!=='idle';
+  tools.hidden=next!=='idle'||!captions.hasCaptions;
+  if(tools.hidden) feedback.textContent='';
+}
 function drawWave(samples){
   for(let i=0;i<bars.length;i++){
     let peak=0;
@@ -63,6 +69,7 @@ function onMessage({data}){
   if(data.type==='text' && r.current){
     const item=r.current;r.current=null;
     if(item.kind==='final' && data.text){
+      captions.add(data.text);
       if(latest.textContent){const row=document.createElement('p');row.textContent=latest.textContent;final.prepend(row);}
       latest.textContent=data.text;
     }
@@ -91,5 +98,43 @@ stop.onclick=()=>{
   release(r);partial.textContent='';
   for(const item of r.segmenter.finish())enqueue(r,item);
   pump(r);
+};
+$('copy-captions').onclick=async()=>{
+  if(tools.hidden)return;
+  const session=captions;
+  let message;
+  try{
+    await navigator.clipboard.writeText(session.text);
+    message='확정 자막을 모두 복사했습니다.';
+  }catch{
+    message='복사하지 못했습니다. 브라우저 권한을 확인하거나 TXT 저장을 이용해 주세요.';
+  }
+  if(captions===session&&!tools.hidden) feedback.textContent=message;
+};
+$('download-captions').onclick=()=>{
+  if(tools.hidden)return;
+  const link=document.createElement('a');
+  let url;
+  try{
+    url=URL.createObjectURL(new Blob([captions.text+'\n'],{type:'text/plain;charset=utf-8'}));
+    link.href=url;
+    link.download=`whisper-${new Date().toISOString().slice(0,19).replaceAll(':','-')}.txt`;
+    document.body.append(link);
+    link.click();
+    captions.markExported();
+    feedback.textContent='TXT 다운로드를 요청했습니다. 브라우저의 다운로드 목록을 확인해 주세요.';
+  }catch{
+    feedback.textContent='TXT를 내려받지 못했습니다. 전체 복사를 이용해 주세요.';
+  }finally{
+    link.remove();
+    if(url) setTimeout(()=>URL.revokeObjectURL(url),30000);
+  }
+};
+$('new-session').onclick=()=>{
+  if(tools.hidden)return;
+  if(captions.hasUnsaved&&!window.confirm('TXT로 저장하지 않은 자막이 있어요. 현재 자막을 지우고 새 녹음을 시작할까요?'))return;
+  captions=new CaptionSession();
+  latest.textContent=''; final.replaceChildren(); partial.textContent='';
+  start.click();
 };
 window.addEventListener('pagehide',()=>{if(run)release(run);worker?.terminate();worker=null;run=null;ui('idle','시작을 누르면 모델을 불러옵니다.');});

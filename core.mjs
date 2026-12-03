@@ -43,3 +43,13 @@ export class Queue {
   next() { if(this.finals.length) return this.finals.shift(); const out=this.partial; this.partial=null; return out; }
   show(item) { return item.kind==='final'||(item.id===this.latest && item.id>this.closed); }
 }
+
+export class CaptionSession {
+  #lines=[];
+  #exportedCount=0;
+  add(text) { this.#lines.push(text); }
+  get text() { return this.#lines.join('\n'); }
+  get hasCaptions() { return this.#lines.length>0; }
+  get hasUnsaved() { return this.#lines.length>this.#exportedCount; }
+  markExported() { this.#exportedCount=this.#lines.length; }
+}

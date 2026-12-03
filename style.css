@@ -15,7 +15,7 @@
 * { box-sizing: border-box; }
 body { margin: 0; padding: clamp(12px, 5vw, 56px); }
 .studio { max-width: 51rem; margin: auto; border: 1px solid var(--line); border-radius: 18px; background: var(--paper); box-shadow: 0 20px 54px #080c1480; }
-header, .captions, footer, .controls { padding-inline: var(--pad); }
+header, .captions, footer, .controls, .caption-tools { padding-inline: var(--pad); }
 header { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-block: 14px; border-bottom: 1px solid var(--line); }
 .symbols { position: absolute; width: 0; height: 0; overflow: hidden; }
 .icon { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
@@ -53,4 +53,9 @@ h2 { margin: 0 0 8px; color: var(--muted); font-size: .83rem; }
 .history { border-top: 1px solid var(--line); }
 #final { display: grid; gap: 8px; max-height: 11rem; overflow: auto; scrollbar-color: var(--line) transparent; }
 #final p { margin: 0; }
+.caption-tools { padding-block: 10px 12px; border-top: 1px solid var(--line); background: var(--well); }
+.tool-buttons { display: flex; flex-wrap: wrap; gap: 7px; }
+.tool-buttons .icon { width: 15px; height: 15px; }
+#caption-feedback { margin: 8px 0 0; color: var(--muted); font-size: .8rem; }
+#caption-feedback:empty { margin: 0; }
 footer { padding-block: 10px; border-top: 1px solid var(--line); font-size: .74rem; color: var(--muted); }

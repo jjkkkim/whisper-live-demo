@@ -9,6 +9,9 @@
     <symbol id="i-cc" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 10H8v4h2m6-4h-2v4h2"/></symbol>
     <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol>
     <symbol id="i-history" viewBox="0 0 24 24"><path d="M4 5v5h5m-5 0a8.5 8.5 0 1 1 .3 6m7.7-8v5l3 1.5"/></symbol>
+    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
+    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M5 15v5h14v-5"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
   </defs></svg>
   <main class="studio" id="studio" data-state="idle">
     <header>
@@ -36,6 +39,14 @@
       <label class="language"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg><select id="language" aria-label="인식 언어"><option value="korean">한국어</option><option value="english">English</option></select></label>
       <button type="button" id="start"><svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg>마이크 시작</button>
       <button type="button" id="stop" disabled><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg>녹음 중지</button>
+    </section>
+    <section class="caption-tools" id="caption-tools" aria-label="자막 관리" hidden>
+      <div class="tool-buttons">
+        <button type="button" id="copy-captions"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>전체 복사</button>
+        <button type="button" id="download-captions"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>TXT 저장</button>
+        <button type="button" id="new-session"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>새 세션</button>
+      </div>
+      <p id="caption-feedback" role="status"></p>
     </section>
     <footer>첫 실행 때 모델을 다운로드합니다. 마이크 음성은 브라우저 안에서만 처리합니다.</footer>
   </main>
