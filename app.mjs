@@ -1,8 +1,19 @@
 import {Segmenter,Queue} from './core.mjs';
 const $=id=>document.getElementById(id);
 const start=$('start'),stop=$('stop'),language=$('language'),status=$('status'),partial=$('partial'),final=$('final');
+const studio=$('studio'),latest=$('latest'),wave=$('wave');
+const bars=Array.from({length:64},()=>wave.appendChild(document.createElement('span')));
 let worker, run=null, state='idle';
-function ui(next,text){ state=next; status.textContent=text; start.disabled=next!=='idle'; stop.disabled=next!=='recording'; language.disabled=next!=='idle'; }
+function ui(next,text){ state=next; studio.dataset.state=next; status.textContent=text; start.disabled=next!=='idle'; stop.disabled=next!=='recording'; language.disabled=next!=='idle'; }
+function drawWave(samples){
+  for(let i=0;i<bars.length;i++){
+    let peak=0;
+    for(let j=Math.floor(i*samples.length/bars.length);j<Math.floor((i+1)*samples.length/bars.length);j++){
+      peak=Math.max(peak,Math.abs(samples[j]));
+    }
+    bars[i].style.setProperty('--level',`${Math.min(38,3+peak*125)}px`);
+  }
+}
 function release(r){
   r.stream?.getTracks().forEach(t=>t.stop());
   if(r.mic){r.mic.port.onmessage=null;r.mic.disconnect();}
@@ -21,6 +32,7 @@ async function capture(r){
     await r.ctx.audioWorklet.addModule(new URL('./mic.mjs',import.meta.url));
     r.mic=new AudioWorkletNode(r.ctx,'pcm-mic');
     r.mic.port.onmessage=({data})=>{ if(run!==r || state!=='recording')return;
+      drawWave(data);
       for(const item of r.segmenter.feed(data)) enqueue(r,item);
     };
     const mute=r.ctx.createGain();mute.gain.value=0;
@@ -50,7 +62,10 @@ function onMessage({data}){
   if(data.type==='ready') {void capture(r);return;}
   if(data.type==='text' && r.current){
     const item=r.current;r.current=null;
-    if(item.kind==='final' && data.text){const row=document.createElement('p');row.textContent=data.text;final.append(row);}
+    if(item.kind==='final' && data.text){
+      if(latest.textContent){const row=document.createElement('p');row.textContent=latest.textContent;final.prepend(row);}
+      latest.textContent=data.text;
+    }
     else if(state==='recording' && r.queue.show(item))partial.textContent=data.text;
     pump(r);
   }
