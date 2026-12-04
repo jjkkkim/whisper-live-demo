@@ -41,6 +41,26 @@ async function withinDeadline(ms, run) {
   }
 }
 
+async function isEmptyBody(body, signal) {
+  if (!body) return true;
+  const reader = body.getReader();
+  const cancel = () => { void reader.cancel().catch(() => {}); };
+  signal.addEventListener('abort', cancel, {once: true});
+  try {
+    while (true) {
+      const {done, value} = await reader.read();
+      if (done) return !signal.aborted;
+      if (value.byteLength) {
+        cancel();
+        return false;
+      }
+    }
+  } finally {
+    signal.removeEventListener('abort', cancel);
+    reader.releaseLock();
+  }
+}
+
 async function readMessages(body, signal) {
   if (!body) return null;
   const reader = body.getReader();
@@ -107,8 +127,10 @@ export function createChatWorker({fetchUpstream = (...args) => fetch(...args), t
           return error(401, '초대 코드를 확인해 주세요.');
         }
         if (auth) {
-          return request.body ? error(400, '로그인 요청 형식을 확인해 주세요.') :
-            new Response(null, {status: 204, headers});
+          // An empty HTTP POST can still expose a stream in workerd.
+          const empty = await withinDeadline(10_000, signal => isEmptyBody(request.body, signal));
+          return empty ? new Response(null, {status: 204, headers}) :
+            error(400, '로그인 요청 형식을 확인해 주세요.');
         }
         if ((await CHAT_LIMIT.limit({key: SHARED_CHAT_KEY})).success !== true) return limited();
       } catch {

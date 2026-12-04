@@ -95,6 +95,17 @@ test('Worker auth verifies the invite with the same origin and IP boundary, with
   assert.deepEqual(calls, []);
 });
 
+test('Worker auth accepts a bodyless HTTP POST represented as an empty stream', async () => {
+  const {send, calls} = await setup();
+  const body = new ReadableStream({start(controller) {
+    controller.enqueue(new Uint8Array(0));
+    controller.close();
+  }});
+  const response = await send({target: authUrl, body, duplex: 'half'});
+  assert.equal(response.status, 204);
+  assert.deepEqual(calls, []);
+});
+
 test('Worker limits attempts by trusted IP and shares one authenticated limiter key', async () => {
   const {send, calls, limits, env} = await setup();
   const headers = {'CF-Connecting-IP': '203.0.113.5', 'X-Forwarded-For': '203.0.113.99'};
