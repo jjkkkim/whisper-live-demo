@@ -74,7 +74,6 @@ export function setupChat({onLogout, onStart} = {}) {
     login.hidden = canRecord();
     conversation.hidden = $('question').hidden = !canRecord();
     logout.hidden = !session;
-    $('chat-local-help').hidden = Boolean(endpoint) || available;
     setBusy(busy);
   }
 

@@ -37,8 +37,7 @@
     </section>
     <section id="question" class="question" aria-labelledby="question-heading" hidden>
       <h2 id="question-heading">음성으로 질문하기</h2>
-      <p class="note">말을 마치고 약 2초 쉬면 녹음이 자동으로 끝납니다.</p>
-      <p id="chat-local-help" class="note">현재 로컬 전사만 사용할 수 있습니다. AI 답변을 받으려면 <code>OPENAI_API_KEY</code>를 설정하고 <code>node server.mjs</code>를 실행한 뒤 <code>http://127.0.0.1:8080/</code>을 여세요.</p>
+      <div class="wave" aria-hidden="true"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>
       <div class="controls">
         <select id="language" aria-label="인식 언어"><option value="korean">한국어</option><option value="english">영어</option></select>
         <button type="button" id="start"><svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg>말하기</button>

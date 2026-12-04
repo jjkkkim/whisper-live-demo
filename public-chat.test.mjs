@@ -34,7 +34,7 @@ function setup(t, content, location = page) {
   }
   const element = id => {
     if (!elements.has(id)) elements.set(id, Object.assign(new Element(), {
-      value: '', disabled: true, hidden: id !== 'chat-local-help'
+      value: '', disabled: true, hidden: true
     }));
     return elements.get(id);
   };
@@ -93,7 +93,6 @@ test('public studio waits for backend verification and keeps consent and convers
     ...options, headers: {...options.headers, Origin: new URL(page).origin}
   }), env);
   setReply(send);
-  assert.equal(element('chat-local-help').hidden, true);
   assert.equal(element('chat-login').hidden, false);
   assert.equal(element('conversation').hidden, true);
   assert.equal(element('question').hidden, true);
@@ -217,7 +216,6 @@ test('unconfigured, malformed and off-origin public chat stays local-only', asyn
   ]) {
     await t.test(`${content || '(empty)'} at ${location}`, async t => {
       const {chat, calls, element, dialog} = setup(t, content, location);
-      assert.equal(element('chat-local-help').hidden, false);
       assert.equal(element('chat-login').hidden, true);
       assert.equal(element('question').hidden, false);
       chat.requestRecording();
