@@ -33,10 +33,10 @@ test('serves one integrated voice conversation screen', async t => {
   assert.equal(response.status, 200);
   assert.equal(response.headers.get('X-Whisper-Local-Chat'), '1');
   const html = await response.text();
-  for (const id of ['start', 'cancel', 'language', 'status', 'chat-consent', 'chat-history']) {
+  for (const id of ['start', 'cancel', 'language', 'status', 'chat-consent-dialog', 'chat-history']) {
     assert.equal(html.split(`id="${id}"`).length, 2, id);
   }
-  assert.doesNotMatch(html, /id="(?:mode-[^"]+|mic-panel|file-panel|chat-panel|chat-draft|chat-send)"/);
+  assert.doesNotMatch(html, /id="(?:mode-[^"]+|mic-panel|file-panel|chat-panel|chat-draft|chat-send|chat-consent)"/);
   assert.ok(html.indexOf('id="chat-history"') < html.indexOf('id="start"'), 'conversation precedes the microphone');
 });
 
@@ -165,8 +165,10 @@ test('times out stalled upstream work', async t => {
   assert.equal(signal.aborted, true);
 });
 
-test('speech followed by sustained silence sends all final segments once and keeps context', async t => {
+async function exerciseVoiceConversation(t, mode) {
+  const isPublic = mode === 'public', hasBackend = mode !== 'local-only';
   const elements = new Map(), requests = [], spoken = [];
+  const endpoint = 'https://worker.example.workers.dev';
   class Element {
     children = [];
     parentElement = null;
@@ -174,6 +176,7 @@ test('speech followed by sustained silence sends all final segments once and kee
     value = '';
     dataset = {};
     hidden = false;
+    open = false;
     style = {setProperty() {}};
     appendChild(child) { this.children.push(child); return child; }
     append(...children) {
@@ -188,24 +191,40 @@ test('speech followed by sustained silence sends all final segments once and kee
     }
     prepend(child) { this.children.unshift(child); }
     setAttribute() {}
+    replaceChildren() { this.children = []; }
+    focus() {}
+    showModal() { this.open = true; }
+    close() { this.open = false; }
+    pressEscape() {
+      const event = new Event('cancel', {cancelable: true});
+      this.oncancel?.(event);
+      if (!event.defaultPrevented) this.close();
+    }
   }
   function element(id) {
     if (!elements.has(id)) elements.set(id, new Element());
     return elements.get(id);
   }
   element('conversation').append(element('chat-history'));
-  let worker, mic, stopped = 0, resolveFirstReply;
+  let worker, mic, stopped = 0, terminated = 0, audioContexts = 0, micRequests = 0, resolveFirstReply;
   const inferences = [];
   const track = {stop() { stopped++; }};
   const globals = {
-    document: {getElementById: element, createElement: () => new Element()},
+    document: {
+      getElementById: element, createElement: () => new Element(),
+      querySelector: () => ({content: `${endpoint}/api/chat`})
+    },
     window: Object.assign(new EventTarget(), {
-      location: new URL('http://127.0.0.1:8080/'),
+      location: new URL(isPublic ? 'https://jjkkkim.github.io/whisper-live-demo/' : 'http://127.0.0.1:8080/'),
       speechSynthesis: {speak: utterance => spoken.push(utterance.text), cancel() {}},
       SpeechSynthesisUtterance: class { constructor(text) { this.text = text; } }
     }),
-    navigator: {mediaDevices: {getUserMedia: async () => ({getTracks: () => [track]})}},
+    navigator: {mediaDevices: {getUserMedia: async () => {
+      micRequests++;
+      return {getTracks: () => [track]};
+    }}},
     AudioContext: class {
+      constructor() { audioContexts++; }
       audioWorklet = {addModule: async () => {}};
       resume = async () => {};
       close = async () => {};
@@ -225,17 +244,21 @@ test('speech followed by sustained silence sends all final segments once and kee
         if (type === 'load') this.emit('ready');
         if (type === 'infer') inferences.push(type);
       }
-      terminate() {}
+      terminate() { terminated++; }
       emit(type, text) { this.onmessage({data: {type, text}}); }
     },
     fetch: async (url, options) => {
-      if (options.method === 'HEAD') return new Response(null, {headers: {'X-Whisper-Local-Chat': '1'}});
-      assert.equal(url, '/api/chat');
+      if (options.method === 'HEAD') {
+        return new Response(null, {headers: {'X-Whisper-Local-Chat': hasBackend ? '1' : '0'}});
+      }
+      if (isPublic && url === `${endpoint}/api/auth`) return new Response(null, {status: 204});
+      assert.equal(url, isPublic ? `${endpoint}/api/chat` : '/api/chat');
       requests.push(JSON.parse(options.body));
       if (requests.length === 1) return new Promise(resolve => { resolveFirstReply = resolve; });
       return Response.json({answer: '답변 ' + requests.length});
     }
   };
+  t.after(() => globals.window.dispatchEvent(new Event('pagehide')));
   for (const [name, value] of Object.entries(globals)) {
     const previous = Object.getOwnPropertyDescriptor(globalThis, name);
     Object.defineProperty(globalThis, name, {value, configurable: true, writable: true});
@@ -255,41 +278,80 @@ test('speech followed by sustained silence sends all final segments once and kee
     }
   };
 
-  await import('./app.mjs');
+  const dialog = element('chat-consent-dialog');
+  const login = async () => {
+    element('chat-invite').value = 'test-only-invite-code_123456';
+    await element('chat-login-form').onsubmit(new Event('submit', {cancelable: true}));
+    assert.equal(element('chat-login').hidden, true);
+    assert.equal(dialog.open, false);
+  };
+  const assertNoCapture = () => {
+    assert.equal(audioContexts, 0);
+    assert.equal(micRequests, 0);
+    assert.equal(worker, undefined);
+    assert.equal(requests.length, 0);
+  };
+
+  await import(`./app.mjs?${mode}`);
   await tick();
+  if (isPublic) {
+    await talk();
+    assert.equal(dialog.open, false);
+    assertNoCapture();
+    await login();
+  }
   await talk();
-  feed(3, true);
-  feed(20);
-  worker.emit('text', '동의 전 전사');
+  if (!hasBackend) {
+    assert.equal(dialog.open, false);
+    assert.equal(micRequests, 1);
+    feed(3, true);
+    feed(20);
+    worker.emit('text', '로컬 전사 내용');
+    await tick();
+    assert.deepEqual(requests, []);
+    assert.deepEqual(element('chat-history').children[0].children.map(child => child.textContent),
+      ['로컬 전사', '로컬 전사 내용']);
+    return;
+  }
+  assert.equal(dialog.open, true);
+  assertNoCapture();
+  element('chat-consent-cancel').onclick();
   await tick();
-  assert.equal(requests.length, 0);
-  assert.equal(element('chat-history').children[0].children[1].textContent, '동의 전 전사');
-  element('chat-consent').checked = true;
+  assert.equal(dialog.open, false);
+  assertNoCapture();
 
   await talk();
-  feed(60);
-  assert.equal(stopped, 2);
-  assert.equal(inferences.length, 1);
-  assert.equal(requests.length, 0);
+  assert.equal(dialog.open, true);
+  dialog.pressEscape();
+  await tick();
+  assert.equal(dialog.open, false);
+  assertNoCapture();
 
   await talk();
+  assert.equal(dialog.open, true);
+  element('chat-consent-accept').onclick();
+  assert.equal(audioContexts, 1, 'AudioContext must be created in the accept click handler');
+  assert.equal(dialog.open, false);
+  await tick();
+  assert.equal(micRequests, 1);
   feed(8, true);
   feed(9);
-  assert.equal(stopped, 2);
-  assert.equal(inferences.length, 2);
+  assert.equal(stopped, 0);
+  assert.equal(inferences.length, 1);
   feed(7, true);
   feed(19);
-  assert.equal(stopped, 2);
+  assert.equal(stopped, 0);
   assert.equal(requests.length, 0);
   feed(1);
-  assert.equal(stopped, 3);
+  assert.equal(stopped, 1);
   assert.equal(requests.length, 0);
   worker.emit('text', '첫 번째');
   assert.equal(requests.length, 0);
-  assert.equal(inferences.length, 3);
+  assert.equal(inferences.length, 2);
   worker.emit('text', '질문');
   assert.deepEqual(requests, [{messages: [user('첫 번째 질문')]}]);
   assert.equal(element('start').disabled, true);
+  assert.equal(element('chat-logout').disabled, true);
   const pending = element('chat-history').children.at(-1);
   assert.match(pending.className, /\bchat-message-assistant\b/);
   assert.deepEqual(pending.children.slice(1).map(child => child.textContent), ['답변 중…']);
@@ -304,6 +366,14 @@ test('speech followed by sustained silence sends all final segments once and kee
   assert.deepEqual(spoken, ['답변 1']);
 
   await talk();
+  assert.equal(dialog.open, false);
+  feed(60);
+  assert.equal(stopped, 2);
+  assert.equal(inferences.length, 2);
+  assert.equal(requests.length, 1);
+
+  await talk();
+  assert.equal(dialog.open, false);
   feed(6, true);
   feed(20);
   worker.emit('text', '후속 질문');
@@ -324,4 +394,46 @@ test('speech followed by sustained silence sends all final segments once and kee
   await tick();
   assert.equal(requests.length, 3);
   assert.deepEqual(requests[2].messages.at(-1), user('새 질문'));
-});
+
+  if (isPublic) {
+    element('chat-logout').onclick();
+    assert.equal(element('chat-login').hidden, false);
+    assert.equal(element('chat-history').children.length, 0);
+    await login();
+    const beforeConsent = {audioContexts, micRequests};
+    await talk();
+    assert.equal(dialog.open, true);
+    assert.deepEqual({audioContexts, micRequests}, beforeConsent);
+    element('chat-consent-accept').onclick();
+    await tick();
+    const beforeHide = {stopped, terminated};
+    assert.equal(element('chat-logout').disabled, true);
+    window.dispatchEvent(new Event('pagehide'));
+    assert.equal(stopped, beforeHide.stopped + 1);
+    assert.equal(terminated, beforeHide.terminated + 1);
+    assert.equal(mic.port.onmessage, null);
+    assert.equal(element('chat-history').children.length, 0);
+    assert.equal(element('chat-login').hidden, false);
+    await talk();
+    assert.equal(element('studio').dataset.state, 'idle');
+    await login();
+  } else {
+    window.dispatchEvent(new Event('pagehide'));
+  }
+
+  const beforeConsent = {audioContexts, micRequests};
+  await talk();
+  assert.equal(dialog.open, true);
+  assert.deepEqual({audioContexts, micRequests}, beforeConsent);
+  window.dispatchEvent(new Event('pagehide'));
+  assert.equal(dialog.open, false);
+}
+
+test('speech followed by sustained silence sends all final segments once and keeps context',
+  t => exerciseVoiceConversation(t, 'local-chat'));
+
+test('public recording requires login and pagehide tears down an active microphone session',
+  t => exerciseVoiceConversation(t, 'public'));
+
+test('no local chat backend records and transcribes without a consent dialog',
+  t => exerciseVoiceConversation(t, 'local-only'));

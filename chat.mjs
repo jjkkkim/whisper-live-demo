@@ -1,18 +1,22 @@
 import {CHAT_CONTEXT_TURNS, CHAT_MESSAGE_LIMIT} from './core.mjs';
 
-export function setupChat() {
+const publicRequest = {method: 'POST', mode: 'cors', credentials: 'omit', redirect: 'error', cache: 'no-store'};
+
+export function setupChat({onLogout, onStart} = {}) {
   const $ = id => document.getElementById(id);
-  const history = $('chat-history'), consent = $('chat-consent');
+  const history = $('chat-history'), consentDialog = $('chat-consent-dialog');
   const conversation = history.parentElement;
-  const invite = $('chat-invite');
+  const login = $('chat-login'), invite = $('chat-invite'), loginButton = $('chat-login-button');
+  const loginStatus = $('chat-login-status'), logout = $('chat-logout');
   const configured = document.querySelector?.('meta[name="whisper-chat-endpoint"]')?.content ?? '';
   const workerUrl = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.){2}workers\.dev\/api\/chat$/;
   const endpoint = window.location.origin === 'https://jjkkkim.github.io' &&
     configured.match(workerUrl)?.[0] === configured ? configured : '';
+  const authEndpoint = endpoint && new URL('/api/auth', endpoint).href;
   const messages = [];
   const synth = window.speechSynthesis;
   const Utterance = window.SpeechSynthesisUtterance;
-  let available = false, busy = false;
+  let available = false, busy = false, consented = false, loginRequest, session;
 
   function pauseSpeech() {
     synth?.cancel();
@@ -20,22 +24,95 @@ export function setupChat() {
 
   function setBusy(value) {
     busy = value;
-    consent.disabled = busy || !available || (Boolean(endpoint) && !hasInvite());
-    if (endpoint) invite.disabled = busy;
+    logout.disabled = busy || !session;
   }
 
-  function hasInvite() {
-    return invite.value.length >= 24 && !/[^A-Za-z0-9_-]/.test(invite.value);
+  function canRecord() {
+    return !endpoint || Boolean(session);
+  }
+
+  function chatAvailable() {
+    return endpoint ? Boolean(session) : available;
   }
 
   function canSend() {
-    return available && consent.checked && (!endpoint || hasInvite());
+    return chatAvailable() && consented;
+  }
+
+  function requestRecording() {
+    if (busy || !canRecord() || consentDialog.open) return;
+    if (chatAvailable() && !consented) {
+      consentDialog.showModal();
+      return;
+    }
+    onStart?.();
+  }
+
+  function resetConsent() {
+    consented = false;
+    if (consentDialog.open) consentDialog.close();
   }
 
   function showChat() {
-    $('chat-local-help').hidden = available;
-    $('chat-consent-row').hidden = !available;
+    login.hidden = canRecord();
+    conversation.hidden = $('question').hidden = !canRecord();
+    logout.hidden = !session;
+    $('chat-local-help').hidden = Boolean(endpoint) || available;
     setBusy(busy);
+  }
+
+  function resetSession() {
+    loginRequest?.abort();
+    session?.controller.abort();
+    loginRequest = session = null;
+    invite.value = '';
+    invite.disabled = loginButton.disabled = false;
+    resetConsent();
+    loginStatus.textContent = '';
+    messages.length = 0;
+    history.replaceChildren();
+    pauseSpeech();
+    showChat();
+    onLogout?.();
+  }
+
+  async function verifyInvite(event) {
+    event.preventDefault();
+    if (loginRequest || session || !invite.value) return;
+    const code = invite.value;
+    const controller = new AbortController();
+    loginRequest = controller;
+    invite.disabled = loginButton.disabled = true;
+    loginStatus.textContent = '초대 코드를 확인하고 있습니다.';
+    const unavailable = '로그인할 수 없습니다. 잠시 후 다시 시도해 주세요.';
+    try {
+      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
+      const response = await fetch(authEndpoint, {
+        ...publicRequest, headers: {Authorization: `Bearer ${code}`}, signal
+      });
+      if (loginRequest !== controller) return;
+      if (signal.aborted) throw signal.reason;
+      if (response.status !== 204) {
+        loginStatus.textContent = {
+          401: '초대 코드를 확인해 주세요.',
+          429: '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.'
+        }[response.status] ?? unavailable;
+        return;
+      }
+      session = {invite: code, controller: new AbortController()};
+      invite.value = '';
+      loginStatus.textContent = '';
+      showChat();
+      $('start').focus();
+    } catch {
+      if (loginRequest === controller) loginStatus.textContent = unavailable;
+    } finally {
+      if (loginRequest === controller) {
+        loginRequest = null;
+        invite.disabled = loginButton.disabled = false;
+        if (!session) invite.focus();
+      }
+    }
   }
 
   async function detectServer() {
@@ -79,33 +156,36 @@ export function setupChat() {
   }
 
   async function complete(content, send, signal) {
-    send = send && canSend() && !signal.aborted;
+    if (!canRecord() || signal.aborted) return '';
+    send = send && canSend();
     addMessage(send ? '내 질문' : '로컬 전사', content, 'user');
     if (!send) return '전사를 완료했습니다.';
     if (content.length > CHAT_MESSAGE_LIMIT) return '질문이 너무 깁니다. 짧게 나누어 말해 주세요.';
 
     const message = {role: 'user', content};
+    const activeSession = session;
     let requestSignal, pending, data;
     const clearPending = () => pending?.remove();
     try {
-      requestSignal = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
+      const signals = [signal, AbortSignal.timeout(25_000)];
+      if (activeSession) signals.push(activeSession.controller.signal);
+      requestSignal = AbortSignal.any(signals);
       pending = addMessage('AI 답변', '답변 중…', 'assistant', true);
       requestSignal.addEventListener('abort', clearPending, {once: true});
       const headers = {'Content-Type': 'application/json'};
-      if (endpoint) headers.Authorization = `Bearer ${invite.value}`;
+      if (activeSession) headers.Authorization = `Bearer ${activeSession.invite}`;
       const response = await fetch(endpoint || '/api/chat', {
-        method: 'POST',
-        mode: endpoint ? 'cors' : 'same-origin',
-        ...(endpoint && {credentials: 'omit', redirect: 'error'}),
+        ...(endpoint ? publicRequest : {method: 'POST', mode: 'same-origin'}),
         headers,
         body: JSON.stringify({messages: [...messages, message]}),
         signal: requestSignal
       });
       data = await response.json();
-      if (signal.aborted) return '';
+      if (requestSignal.aborted) throw requestSignal.reason;
       if (!response.ok) return data.error || '질문을 보내지 못했습니다.';
       if (typeof data.answer !== 'string' || !data.answer.trim()) throw new Error();
     } catch {
+      if (signal.aborted || activeSession?.controller.signal.aborted) return '';
       return endpoint ? 'AI 답변을 받지 못했습니다. 다시 시도해 주세요.' :
         'AI 답변을 받지 못했습니다. 로컬 서버를 확인한 뒤 다시 말해 주세요.';
     } finally {
@@ -118,25 +198,27 @@ export function setupChat() {
     return '답변을 받았습니다.';
   }
 
-  consent.checked = false;
+  $('chat-consent-accept').onclick = () => {
+    if (!consentDialog.open || busy || !chatAvailable()) return;
+    consented = true;
+    consentDialog.close();
+    onStart?.();
+  };
+  $('chat-consent-cancel').onclick = () => consentDialog.close();
   if (endpoint) {
-    const resetConsent = () => {
-      consent.checked = false;
-      messages.length = 0;
-      setBusy(busy);
-    };
     invite.value = '';
-    invite.oninput = resetConsent;
-    window.addEventListener('pagehide', () => {
-      invite.value = '';
-      resetConsent();
-    });
-    $('chat-invite-row').hidden = false;
-    available = true;
-    showChat();
+    invite.disabled = loginButton.disabled = false;
+    $('chat-login-form').onsubmit = verifyInvite;
+    logout.onclick = () => {
+      if (busy || !session) return;
+      resetSession();
+      invite.focus();
+    };
+    window.addEventListener('pagehide', resetSession);
   } else {
-    setBusy(false);
+    window.addEventListener('pagehide', resetConsent);
     void detectServer();
   }
-  return {pauseSpeech, setBusy, canSend, complete};
+  showChat();
+  return {pauseSpeech, setBusy, requestRecording, canSend, complete};
 }

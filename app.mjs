@@ -3,7 +3,12 @@ import {setupChat} from './chat.mjs';
 
 const $ = id => document.getElementById(id);
 const start = $('start'), cancel = $('cancel'), language = $('language');
-const chat = setupChat();
+const status = $('status');
+const initialStatus = status.textContent;
+const chat = setupChat({
+  onLogout: () => { status.textContent = initialStatus; },
+  onStart: startRecording
+});
 const SAMPLE_RATE = 16_000;
 const NO_SPEECH_SECONDS = 6;
 const MAX_RECORDING_SECONDS = 45;
@@ -11,7 +16,7 @@ let worker, run;
 
 function ui(state, message) {
   $('studio').dataset.state = state;
-  $('status').textContent = message;
+  status.textContent = message;
   start.disabled = language.disabled = state !== 'idle';
   cancel.hidden = !['loading', 'recording', 'transcribing'].includes(state);
   chat.setBusy(state !== 'idle');
@@ -192,7 +197,7 @@ function startRecording() {
   }
 }
 
-start.onclick = startRecording;
+start.onclick = chat.requestRecording;
 cancel.onclick = () => {
   if (run && run.phase !== 'sending') end(run, '질문을 취소했습니다.', true);
 };

@@ -74,7 +74,8 @@ export function createChatWorker({fetchUpstream = (...args) => fetch(...args), t
       if (request.headers.get('Origin') !== ORIGIN) return error(403, '허용되지 않은 출처입니다.');
       headers.set('Access-Control-Allow-Origin', ORIGIN);
       const url = new URL(request.url);
-      if (url.href !== `${url.origin}/api/chat`) return error(404, '요청 주소를 찾을 수 없습니다.');
+      const auth = url.href === `${url.origin}/api/auth`;
+      if (!auth && url.href !== `${url.origin}/api/chat`) return error(404, '요청 주소를 찾을 수 없습니다.');
       if (request.method === 'OPTIONS') {
         headers.set('Vary', 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers');
         const requested = request.headers.get('Access-Control-Request-Headers');
@@ -95,8 +96,8 @@ export function createChatWorker({fetchUpstream = (...args) => fetch(...args), t
       const apiKey = typeof configuredKey === 'string' && configuredKey.trim();
       const unavailable = () => error(503, 'AI 답변 서비스를 사용할 수 없습니다.');
       const limited = () => error(429, '요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.');
-      if (!validInvite(secret) || !apiKey || typeof INVITE_LIMIT?.limit !== 'function' ||
-          typeof CHAT_LIMIT?.limit !== 'function') return unavailable();
+      if (!validInvite(secret) || typeof INVITE_LIMIT?.limit !== 'function' ||
+          (!auth && (!apiKey || typeof CHAT_LIMIT?.limit !== 'function'))) return unavailable();
       try {
         // Cloudflare supplies this header. All requests without it share a fallback bucket.
         const ip = request.headers.get('CF-Connecting-IP');
@@ -104,6 +105,10 @@ export function createChatWorker({fetchUpstream = (...args) => fetch(...args), t
         if ((await INVITE_LIMIT.limit({key})).success !== true) return limited();
         if (!await authorized(request.headers.get('Authorization'), secret)) {
           return error(401, '초대 코드를 확인해 주세요.');
+        }
+        if (auth) {
+          return request.body ? error(400, '로그인 요청 형식을 확인해 주세요.') :
+            new Response(null, {status: 204, headers});
         }
         if ((await CHAT_LIMIT.limit({key: SHARED_CHAT_KEY})).success !== true) return limited();
       } catch {

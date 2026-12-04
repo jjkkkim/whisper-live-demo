@@ -16,25 +16,28 @@
   <main class="studio" id="studio" data-state="idle">
     <header>
       <div class="brand"><span class="mark"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg></span><h1>Whisper Studio</h1></div>
-      <span class="privacy"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>음성은 브라우저에서 처리</span>
+      <div class="header-actions">
+        <span class="privacy"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>음성은 브라우저에서 처리</span>
+        <button id="chat-logout" type="button" hidden disabled>로그아웃</button>
+      </div>
     </header>
-    <section class="chat-history" aria-labelledby="chat-history-heading" tabindex="0">
+    <section id="chat-login" class="login" aria-labelledby="chat-login-heading" hidden>
+      <form id="chat-login-form" class="login-form">
+        <h2 id="chat-login-heading">초대 코드로 로그인</h2>
+        <label class="invite" for="chat-invite">초대 코드</label>
+        <input id="chat-invite" type="password" autocomplete="off" spellcheck="false" autocapitalize="none" required disabled>
+        <button id="chat-login-button" type="submit" disabled>로그인</button>
+        <p id="chat-login-status" class="note" role="status"></p>
+      </form>
+    </section>
+    <section id="conversation" class="chat-history" aria-labelledby="chat-history-heading" tabindex="0" hidden>
       <h2 id="chat-history-heading">대화 기록</h2>
       <div id="chat-history" role="log" aria-labelledby="chat-history-heading"></div>
       <p class="note empty">아직 기록이 없어요.</p>
     </section>
-    <section class="question" aria-labelledby="question-heading">
+    <section id="question" class="question" aria-labelledby="question-heading" hidden>
       <h2 id="question-heading">음성으로 질문하기</h2>
       <p class="note">말을 마치고 약 2초 쉬면 녹음이 자동으로 끝납니다.</p>
-      <label id="chat-invite-row" class="invite" hidden>
-        <span>AI 답변 초대 코드</span>
-        <input id="chat-invite" type="password" autocomplete="off" spellcheck="false" disabled>
-      </label>
-      <label id="chat-consent-row" class="consent" hidden>
-        <input id="chat-consent" type="checkbox" autocomplete="off" aria-describedby="chat-privacy" disabled>
-        <span>전사된 질문 자동 전송에 동의</span>
-      </label>
-      <p id="chat-privacy" class="note">동의하면 현재 질문과 최근 대화 최대 5턴의 텍스트를 AI 서버를 통해 OpenAI로 보냅니다. 마이크 원본 음성은 브라우저 안에만 남습니다.</p>
       <p id="chat-local-help" class="note">현재 로컬 전사만 사용할 수 있습니다. AI 답변을 받으려면 <code>OPENAI_API_KEY</code>를 설정하고 <code>node server.mjs</code>를 실행한 뒤 <code>http://127.0.0.1:8080/</code>을 여세요.</p>
       <div class="controls">
         <select id="language" aria-label="인식 언어"><option value="korean">한국어</option><option value="english">영어</option></select>
@@ -43,6 +46,14 @@
       </div>
       <p id="status" class="note" role="status">처음 말하기를 누르면 Whisper 모델을 다운로드합니다.</p>
     </section>
+    <dialog id="chat-consent-dialog" aria-labelledby="chat-consent-heading" aria-describedby="chat-consent-description">
+      <h2 id="chat-consent-heading">전사 텍스트 전송에 동의하시겠어요?</h2>
+      <p id="chat-consent-description">동의하면 질문할 때마다 현재 질문의 전사 텍스트와 이전 대화 최대 5턴의 텍스트를 OpenAI로 보냅니다. 마이크 원본 음성은 브라우저에서만 처리합니다. 동의는 현재 페이지를 떠나거나 로그아웃할 때 초기화됩니다.</p>
+      <div class="controls">
+        <button id="chat-consent-cancel" type="button" autofocus>취소</button>
+        <button id="chat-consent-accept" type="button">동의하고 시작</button>
+      </div>
+    </dialog>
   </main>
   <script type="module" src="./app.mjs"></script>
 </body>

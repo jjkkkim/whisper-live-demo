@@ -3,6 +3,7 @@ import {test} from 'node:test';
 
 const origin = 'https://jjkkkim.github.io';
 const url = 'https://worker.example.workers.dev/api/chat';
+const authUrl = 'https://worker.example.workers.dev/api/auth';
 const invite = 'fake-test-invite_1234567890';
 const apiKey = 'fake-upstream-key';
 const messages = [{role: 'user', content: 'hello'}];
@@ -52,6 +53,45 @@ test('Worker allows only the exact route and Pages origin, with a strict POST pr
   assert.equal((await send({target: `${url}/`})).status, 404);
   assert.equal((await send({method: 'GET', body: undefined})).status, 405);
   assert.deepEqual(limits, []);
+  assert.deepEqual(calls, []);
+});
+
+test('Worker auth verifies the invite with the same origin and IP boundary, without spending chat quota', async () => {
+  const {send, preflight, calls, limits, env} = await setup();
+  const headers = {'CF-Connecting-IP': '203.0.113.5', 'X-Forwarded-For': '203.0.113.99'};
+  const auth = options => send({target: authUrl, body: undefined, headers, ...options});
+  assert.equal((await preflight({'Access-Control-Request-Headers': 'authorization'}, authUrl)).status, 204);
+  assert.equal((await preflight({'Access-Control-Request-Headers': 'x-extra'}, authUrl)).status, 403);
+  assert.equal((await preflight({}, `${authUrl}?x=1`)).status, 404);
+  for (const target of [`${authUrl}/`, `${authUrl}?`, `${authUrl}#x`, authUrl.replace('/auth', '/%61uth')]) {
+    assert.equal((await auth({target})).status, 404);
+  }
+  const denied = await auth({headers: {Origin: `${origin}.example`}});
+  assert.equal(denied.status, 403);
+  assert.equal(denied.headers.get('Access-Control-Allow-Origin'), null);
+  assert.equal((await auth({method: 'GET'})).status, 405);
+  assert.deepEqual(limits, []);
+
+  assert.equal((await auth({headers: {...headers, Authorization: `Bearer ${invite}x`}})).status, 401);
+  assert.equal((await auth({headers: {...headers, Authorization: ''}})).status, 401);
+  delete env.OPENAI_API_KEY;
+  delete env.CHAT_LIMIT;
+  const verified = await auth();
+  assert.equal(verified.status, 204);
+  assert.equal(verified.headers.get('Cache-Control'), 'no-store');
+  assert.equal(verified.headers.get('Access-Control-Allow-Origin'), origin);
+  assert.equal(await verified.text(), '');
+  assert.equal((await auth({body: 'unexpected payload'})).status, 400);
+  assert.deepEqual(limits, Array.from({length: 4}, () => ['invite', '203.0.113.5']));
+
+  env.INVITE_LIMIT = {limit: async () => ({success: false})};
+  assert.equal((await auth()).status, 429);
+  env.INVITE_LIMIT = {limit: async () => { throw new Error(invite); }};
+  const unavailable = await auth();
+  assert.equal(unavailable.status, 503);
+  assert.ok(!(await unavailable.text()).includes(invite));
+  delete env.INVITE_LIMIT;
+  assert.equal((await auth()).status, 503);
   assert.deepEqual(calls, []);
 });
 
