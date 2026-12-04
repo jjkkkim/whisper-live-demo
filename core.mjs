@@ -53,3 +53,48 @@ export class CaptionSession {
   get hasUnsaved() { return this.#lines.length>this.#exportedCount; }
   markExported() { this.#exportedCount=this.#lines.length; }
 }
+
+// Prefer a quiet quarter-second near the edge; never pass more than 20s to Whisper.
+export function fileChunkEnd(samples,start,seconds=20){
+  const end=Math.min(samples.length,start+Math.floor(16000*seconds));
+  if(end===samples.length)return end;
+  let best=end, minEnergy=.008**2;
+  const half=2000;
+  for(let center=end-half;center>=Math.max(start,end-48000)+half;center-=half){
+    let energy=0;
+    for(let i=center-half;i<center+half;i++)energy+=samples[i]**2;
+    energy/=2*half;
+    if(energy<minEnergy){best=center;minEnergy=energy;}
+  }
+  return best;
+}
+
+export function fileCaptionCues(chunks,offset,duration){
+  return (chunks??[]).flatMap((chunk,index,list)=>{
+    const text=chunk.text?.trim();
+    const [from,to]=chunk.timestamp??[];
+    if(!text||!Number.isFinite(from))return [];
+    const start=Math.max(0,from);
+    const next=()=>list.slice(index+1).find(c=>Number.isFinite(c.timestamp?.[0])&&c.timestamp[0]>start)?.timestamp[0];
+    const end=Math.min(duration,Number.isFinite(to)?to:(next()??duration));
+    return end>start?[{start:start+offset,end:end+offset,text}]:[];
+  });
+}
+
+export function videoPlaybackAction({requested,paused,currentTime,readyUntil,complete}){
+  if(!requested)return 'none';
+  if(complete)return paused?'play':'none';
+  const buffered=readyUntil-currentTime;
+  if(paused)return buffered>=2?'play':'none';
+  return buffered<=.35?'pause':'none';
+}
+
+export function hasAudibleAudio(samples){
+  for(let start=0;start<samples.length;start+=320){
+    const end=Math.min(samples.length,start+320);
+    let energy=0;
+    for(let i=start;i<end;i++)energy+=samples[i]**2;
+    if(energy>.002**2*(end-start))return true;
+  }
+  return false;
+}

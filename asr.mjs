@@ -10,8 +10,10 @@ self.onmessage=async ({data})=>{
       }});
       self.postMessage({type:'ready'});
     } else if(data.type==='infer') {
-      const result=await transcriber(data.audio,{language:data.language,task:'transcribe',max_new_tokens:96});
-      self.postMessage({type:'text',text:result.text.trim()});
+      const options={language:data.language,task:'transcribe',max_new_tokens:data.fileMode?256:96};
+      if(data.timestamps)options.return_timestamps=true;
+      const result=await transcriber(data.audio,options);
+      self.postMessage({type:'text',text:result.text.trim(),chunks:result.chunks});
     }
   } catch(error) { self.postMessage({type:'failure',message:error.message||String(error)}); }
 };

@@ -1,13 +1,16 @@
 import {CaptionSession,Segmenter,Queue} from './core.mjs';
+import {setupFileTranscription} from './file.mjs';
 const $=id=>document.getElementById(id);
 const start=$('start'),stop=$('stop'),language=$('language'),status=$('status'),partial=$('partial'),final=$('final');
 const studio=$('studio'),latest=$('latest'),wave=$('wave');
 const tools=$('caption-tools'),feedback=$('caption-feedback');
+const modeMic=$('mode-mic'),modeFile=$('mode-file'),micPanel=$('mic-panel'),filePanel=$('file-panel');
 const bars=Array.from({length:64},()=>wave.appendChild(document.createElement('span')));
 let worker, run=null, state='idle', captions=new CaptionSession();
 function ui(next,text){
   state=next; studio.dataset.state=next; status.textContent=text;
   start.disabled=next!=='idle'; stop.disabled=next!=='recording'; language.disabled=next!=='idle';
+  modeFile.disabled=next!=='idle';
   tools.hidden=next!=='idle'||!captions.hasCaptions;
   if(tools.hidden) feedback.textContent='';
 }
@@ -137,4 +140,15 @@ $('new-session').onclick=()=>{
   latest.textContent=''; final.replaceChildren(); partial.textContent='';
   start.click();
 };
+function showFileMode(show){
+  micPanel.hidden=show;
+  filePanel.hidden=!show;
+  modeMic.setAttribute('aria-pressed',String(!show));
+  modeFile.setAttribute('aria-pressed',String(show));
+  if(show){worker?.terminate();worker=null;}
+  else fileMode.pause();
+}
+modeMic.onclick=()=>showFileMode(false);
+modeFile.onclick=()=>{if(state==='idle')showFileMode(true);};
+const fileMode=setupFileTranscription({isActive:()=>!filePanel.hidden,onBusy:busy=>{modeMic.disabled=busy;}});
 window.addEventListener('pagehide',()=>{if(run)release(run);worker?.terminate();worker=null;run=null;ui('idle','시작을 누르면 모델을 불러옵니다.');});

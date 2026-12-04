@@ -47,3 +47,89 @@ test('a TXT export covers only the captions present at the time of export',()=>{
  session.add('두 번째 자막');
  assert.equal(session.hasUnsaved,true);
 });
+test('file transcription prefers a quiet cut near the end of a chunk',()=>{
+ assert.equal(typeof core.fileChunkEnd,'function');
+ const audio=tone(30*16000);
+ audio.fill(0,18*16000,18.5*16000);
+ const cut=core.fileChunkEnd(audio,0);
+ assert.ok(cut>18*16000 && cut<18.5*16000);
+ assert.equal(core.fileChunkEnd(audio,cut),audio.length);
+});
+test('file transcription keeps chunks bounded when speech has no pause',()=>{
+ const audio=tone(45*16000);
+ assert.equal(core.fileChunkEnd(audio,0),20*16000);
+ assert.equal(core.fileChunkEnd(audio,20*16000),40*16000);
+ assert.equal(core.fileChunkEnd(audio,40*16000),audio.length);
+});
+test('video subtitles shift local Whisper timings onto the full video timeline',()=>{
+ assert.equal(typeof core.fileCaptionCues,'function');
+ const chunks=[{text:' 첫 자막 ',timestamp:[0,2.5]},{text:'다음 자막',timestamp:[3,8]}];
+ assert.deepEqual(core.fileCaptionCues(chunks,20,6),[
+   {start:20,end:22.5,text:'첫 자막'},
+   {start:23,end:26,text:'다음 자막'},
+ ]);
+});
+test('video subtitles fill a missing end time and skip unusable cues',()=>{
+ const chunks=[{text:'첫 줄',timestamp:[1,null]},{text:'둘째 줄',timestamp:[3,null]},
+   {text:'시간 없음',timestamp:[null,4]},{text:'범위 밖',timestamp:[9,10]},{text:' ',timestamp:[2,3]}];
+ assert.deepEqual(core.fileCaptionCues(chunks,0,5),[
+   {start:1,end:3,text:'첫 줄'},
+   {start:3,end:5,text:'둘째 줄'},
+ ]);
+});
+const playbackCases=[
+ ['waits for initial captions',{readyUntil:1.99},'none'],
+ ['starts before the whole file is transcribed',{readyUntil:2},'play'],
+ ['pauses near the prepared frontier',{paused:false,readyUntil:.35},'pause'],
+ ['pauses when seeking ahead of prepared audio',{paused:false,currentTime:9,readyUntil:8},'pause'],
+ ['does not override a manual pause',{requested:false,readyUntil:10},'none'],
+ ['resumes at the end of transcription without needing more buffer',{complete:true},'play'],
+];
+for(const [name,overrides,expected] of playbackCases){
+ test(`video playback ${name}`,()=>{
+   assert.equal(core.videoPlaybackAction({requested:true,paused:true,currentTime:0,readyUntil:0,complete:false,...overrides}),expected);
+ });
+}
+test('video playback can request shorter first and subsequent chunks',()=>{
+ const audio=tone(30*16000);
+ assert.equal(core.fileChunkEnd(audio,0,8),8*16000);
+ assert.equal(core.fileChunkEnd(audio,8*16000,12),20*16000);
+});
+test('video playback skips silent chunks without discarding quiet speech',()=>{
+ const chunk=tone(16000,0);
+ assert.equal(core.hasAudibleAudio(chunk),false);
+ chunk.fill(.008,6400,7200);
+ assert.equal(core.hasAudibleAudio(chunk),true);
+});
+
+test('a queued video play event cannot start transcription after leaving video mode',async()=>{
+ const {setupFileTranscription}=await import('./file.mjs');
+ class Element extends EventTarget {
+   paused=true;
+   pause(){this.paused=true;}
+ }
+ const elements=new Map();
+ const lookup=id=>{
+   if(!elements.has(id))elements.set(id,new Element());
+   return elements.get(id);
+ };
+ const previousDocument=globalThis.document, previousWindow=globalThis.window;
+ globalThis.document=Object.assign(new EventTarget(),{getElementById:lookup});
+ globalThis.window=new EventTarget();
+ try{
+   let active=true;
+   const busy=[];
+   const controls=setupFileTranscription({onBusy:value=>busy.push(value),isActive:()=>active});
+   const input=lookup('file-input'), video=lookup('file-video');
+   input.files=[new File(['fixture'],'sample.mp4',{type:'video/mp4'})];
+   input.onchange();
+   video.paused=false;
+   active=false;
+   controls.pause();
+   video.dispatchEvent(new Event('play'));
+   assert.deepEqual(busy,[false]);
+ }finally{
+   globalThis.document=previousDocument;
+   globalThis.window=previousWindow;
+ }
+});
