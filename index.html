@@ -18,6 +18,11 @@
       <div class="brand"><span class="mark"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg></span><h1>Whisper Studio</h1></div>
       <span class="privacy"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>음성은 브라우저에서 처리</span>
     </header>
+    <section class="chat-history" aria-labelledby="chat-history-heading" tabindex="0">
+      <h2 id="chat-history-heading">대화 기록</h2>
+      <div id="chat-history" role="log" aria-labelledby="chat-history-heading"></div>
+      <p class="note empty">아직 기록이 없어요.</p>
+    </section>
     <section class="question" aria-labelledby="question-heading">
       <h2 id="question-heading">음성으로 질문하기</h2>
       <p class="note">말을 마치고 약 2초 쉬면 녹음이 자동으로 끝납니다.</p>
@@ -37,11 +42,6 @@
         <button type="button" id="cancel" hidden>취소</button>
       </div>
       <p id="status" class="note" role="status">처음 말하기를 누르면 Whisper 모델을 다운로드합니다.</p>
-    </section>
-    <section class="chat-history" aria-labelledby="chat-history-heading">
-      <h2 id="chat-history-heading">대화 기록</h2>
-      <div id="chat-history" role="log" aria-labelledby="chat-history-heading"></div>
-      <p class="note empty">아직 기록이 없어요.</p>
     </section>
   </main>
   <script type="module" src="./app.mjs"></script>

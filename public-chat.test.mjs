@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {test} from 'node:test';
 import {setupChat} from './chat.mjs';
+import {CHAT_MESSAGE_LIMIT} from './core.mjs';
 
 const page = 'https://jjkkkim.github.io/whisper-live-demo/';
 const endpoint = 'https://worker.example.workers.dev/api/chat';
@@ -10,19 +11,34 @@ const signal = new AbortController().signal;
 
 function setup(t, content, location = page) {
   const calls = [], elements = new Map();
+  let reply = () => Response.json({answer: 'answer'});
+  class Element {
+    children = [];
+    append(...children) {
+      this.children.push(...children);
+      for (const child of children) child.parentElement = this;
+    }
+    remove() {
+      if (!this.parentElement) return;
+      const siblings = this.parentElement.children;
+      siblings.splice(siblings.indexOf(this), 1);
+      this.parentElement = null;
+    }
+  }
   const element = id => {
-    if (!elements.has(id)) elements.set(id, {
-      value: '', checked: false, disabled: true, hidden: id !== 'chat-local-help', append() {}
-    });
+    if (!elements.has(id)) elements.set(id, Object.assign(new Element(), {
+      value: '', checked: false, disabled: true, hidden: id !== 'chat-local-help'
+    }));
     return elements.get(id);
   };
+  element('conversation').append(element('chat-history'));
   const window = Object.assign(new EventTarget(), {location: new URL(location)});
   const globals = {
-    document: {getElementById: element, querySelector: () => ({content}), createElement: () => ({append() {}})},
+    document: {getElementById: element, querySelector: () => ({content}), createElement: () => new Element()},
     window,
     fetch: async (url, options) => {
       calls.push({url, options});
-      return Response.json({answer: 'answer'});
+      return reply();
     }
   };
   for (const [name, value] of Object.entries(globals)) {
@@ -31,7 +47,10 @@ function setup(t, content, location = page) {
     t.after(() => previous ? Object.defineProperty(globalThis, name, previous) : delete globalThis[name]);
   }
   const chat = setupChat();
-  return {chat, calls, element, window, invite: element('chat-invite'), consent: element('chat-consent')};
+  return {
+    chat, calls, element, window, invite: element('chat-invite'), consent: element('chat-consent'),
+    setReply: handler => { reply = handler; }
+  };
 }
 
 test('ships the approved public endpoint and a password input', async () => {
@@ -98,5 +117,64 @@ test('unconfigured, malformed and off-origin public chat stays local-only', asyn
       await chat.complete('private transcript', true, signal);
       assert.deepEqual(calls, []);
     });
+  }
+});
+
+test('shows a pending reply only for an authorized request and removes it on failure or abort', async t => {
+  const {chat, calls, element, invite, consent, setReply} = setup(t, endpoint);
+  const history = element('chat-history');
+  const conversation = element('conversation');
+  conversation.scrollHeight = 240;
+  conversation.scrollTop = 0;
+  const pendingReplies = () => history.children.filter(entry => entry.children[1].textContent === '답변 중…');
+  const cancelled = new AbortController();
+  cancelled.abort();
+
+  await chat.complete('before consent', true, signal);
+  invite.value = inviteCode;
+  invite.oninput();
+  consent.checked = true;
+  await chat.complete('recorded in local mode', false, signal);
+  await chat.complete('already cancelled', true, cancelled.signal);
+  await chat.complete('x'.repeat(CHAT_MESSAGE_LIMIT + 1), true, signal);
+  assert.equal(calls.length, 0);
+  assert.equal(pendingReplies().length, 0);
+
+  let resolveReply;
+  setReply(() => new Promise(resolve => { resolveReply = resolve; }));
+  conversation.scrollTop = 0;
+  const failed = chat.complete('request fails', true, signal);
+  assert.equal(calls.length, 1);
+  assert.equal(pendingReplies().length, 1);
+  assert.equal(conversation.scrollTop, conversation.scrollHeight);
+  resolveReply(Response.json({error: 'unavailable'}, {status: 503}));
+  assert.equal(await failed, 'unavailable');
+  assert.equal(pendingReplies().length, 0);
+
+  setReply(() => { throw new Error('network error'); });
+  const rejected = chat.complete('network fails', true, signal);
+  assert.equal(pendingReplies().length, 1);
+  assert.match(await rejected, /AI 답변을 받지 못했습니다/);
+  assert.equal(pendingReplies().length, 0);
+
+  setReply(() => new Promise(resolve => { resolveReply = resolve; }));
+  const controller = new AbortController();
+  const aborted = chat.complete('request cancelled', true, controller.signal);
+  assert.equal(pendingReplies().length, 1);
+  controller.abort();
+  assert.equal(pendingReplies().length, 0);
+  resolveReply(Response.json({answer: 'late reply'}));
+  assert.equal(await aborted, '');
+  assert.ok(history.children.every(entry => /\bchat-message-user\b/.test(entry.className)));
+
+  const original = Object.getOwnPropertyDescriptor(AbortSignal, 'any');
+  Object.defineProperty(AbortSignal, 'any', {...original, value: undefined});
+  try {
+    const before = calls.length;
+    assert.match(await chat.complete('older browser', true, signal), /AI 답변을 받지 못했습니다/);
+    assert.equal(pendingReplies().length, 0);
+    assert.equal(calls.length, before);
+  } finally {
+    Object.defineProperty(AbortSignal, 'any', original);
   }
 });

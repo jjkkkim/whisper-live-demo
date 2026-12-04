@@ -37,6 +37,7 @@ test('serves one integrated voice conversation screen', async t => {
     assert.equal(html.split(`id="${id}"`).length, 2, id);
   }
   assert.doesNotMatch(html, /id="(?:mode-[^"]+|mic-panel|file-panel|chat-panel|chat-draft|chat-send)"/);
+  assert.ok(html.indexOf('id="chat-history"') < html.indexOf('id="start"'), 'conversation precedes the microphone');
 });
 
 test('sends contextual text to the official Responses endpoint and extracts only output_text', async t => {
@@ -168,13 +169,23 @@ test('speech followed by sustained silence sends all final segments once and kee
   const elements = new Map(), requests = [], spoken = [];
   class Element {
     children = [];
+    parentElement = null;
     textContent = '';
     value = '';
     dataset = {};
     hidden = false;
     style = {setProperty() {}};
     appendChild(child) { this.children.push(child); return child; }
-    append(...children) { this.children.push(...children); }
+    append(...children) {
+      this.children.push(...children);
+      for (const child of children) child.parentElement = this;
+    }
+    remove() {
+      if (!this.parentElement) return;
+      const siblings = this.parentElement.children;
+      siblings.splice(siblings.indexOf(this), 1);
+      this.parentElement = null;
+    }
     prepend(child) { this.children.unshift(child); }
     setAttribute() {}
   }
@@ -182,6 +193,7 @@ test('speech followed by sustained silence sends all final segments once and kee
     if (!elements.has(id)) elements.set(id, new Element());
     return elements.get(id);
   }
+  element('conversation').append(element('chat-history'));
   let worker, mic, stopped = 0, resolveFirstReply;
   const inferences = [];
   const track = {stop() { stopped++; }};
@@ -278,11 +290,15 @@ test('speech followed by sustained silence sends all final segments once and kee
   worker.emit('text', '질문');
   assert.deepEqual(requests, [{messages: [user('첫 번째 질문')]}]);
   assert.equal(element('start').disabled, true);
+  const pending = element('chat-history').children.at(-1);
+  assert.match(pending.className, /\bchat-message-assistant\b/);
+  assert.deepEqual(pending.children.slice(1).map(child => child.textContent), ['답변 중…']);
   const previousMic = mic;
   await talk();
   assert.equal(mic, previousMic);
   resolveFirstReply(Response.json({answer: '답변 1'}));
   await tick();
+  assert.ok(!element('chat-history').children.includes(pending));
   assert.deepEqual(spoken, []);
   element('chat-history').children.at(-1).children.at(-1).onclick();
   assert.deepEqual(spoken, ['답변 1']);

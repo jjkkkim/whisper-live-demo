@@ -3,6 +3,7 @@ import {CHAT_CONTEXT_TURNS, CHAT_MESSAGE_LIMIT} from './core.mjs';
 export function setupChat() {
   const $ = id => document.getElementById(id);
   const history = $('chat-history'), consent = $('chat-consent');
+  const conversation = history.parentElement;
   const invite = $('chat-invite');
   const configured = document.querySelector?.('meta[name="whisper-chat-endpoint"]')?.content ?? '';
   const workerUrl = /^https:\/\/(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.){2}workers\.dev\/api\/chat$/;
@@ -51,15 +52,15 @@ export function setupChat() {
     showChat();
   }
 
-  function addMessage(label, content, role) {
+  function addMessage(label, content, role, pending = false) {
     const entry = document.createElement('article');
-    entry.className = `chat-message chat-message-${role}`;
+    entry.className = `chat-message chat-message-${role}${pending ? ' chat-message-pending' : ''}`;
     const heading = document.createElement('h3');
     heading.textContent = label;
     const text = document.createElement('p');
     text.textContent = content;
     entry.append(heading, text);
-    if (role === 'assistant' && synth && Utterance) {
+    if (role === 'assistant' && !pending && synth && Utterance) {
       const read = document.createElement('button');
       read.type = 'button';
       read.textContent = '읽어주기';
@@ -73,6 +74,8 @@ export function setupChat() {
       entry.append(read);
     }
     history.append(entry);
+    conversation.scrollTop = conversation.scrollHeight;
+    return entry;
   }
 
   async function complete(content, send, signal) {
@@ -82,7 +85,12 @@ export function setupChat() {
     if (content.length > CHAT_MESSAGE_LIMIT) return '질문이 너무 깁니다. 짧게 나누어 말해 주세요.';
 
     const message = {role: 'user', content};
+    let requestSignal, pending, data;
+    const clearPending = () => pending?.remove();
     try {
+      requestSignal = AbortSignal.any([signal, AbortSignal.timeout(25_000)]);
+      pending = addMessage('AI 답변', '답변 중…', 'assistant', true);
+      requestSignal.addEventListener('abort', clearPending, {once: true});
       const headers = {'Content-Type': 'application/json'};
       if (endpoint) headers.Authorization = `Bearer ${invite.value}`;
       const response = await fetch(endpoint || '/api/chat', {
@@ -91,20 +99,23 @@ export function setupChat() {
         ...(endpoint && {credentials: 'omit', redirect: 'error'}),
         headers,
         body: JSON.stringify({messages: [...messages, message]}),
-        signal: AbortSignal.any([signal, AbortSignal.timeout(25_000)])
+        signal: requestSignal
       });
-      const data = await response.json();
+      data = await response.json();
       if (signal.aborted) return '';
       if (!response.ok) return data.error || '질문을 보내지 못했습니다.';
       if (typeof data.answer !== 'string' || !data.answer.trim()) throw new Error();
-      addMessage('AI 답변', data.answer, 'assistant');
-      messages.push(message, {role: 'assistant', content: data.answer});
-      if (messages.length > CHAT_CONTEXT_TURNS * 2) messages.splice(0, 2);
-      return '답변을 받았습니다.';
     } catch {
       return endpoint ? 'AI 답변을 받지 못했습니다. 다시 시도해 주세요.' :
         'AI 답변을 받지 못했습니다. 로컬 서버를 확인한 뒤 다시 말해 주세요.';
+    } finally {
+      requestSignal?.removeEventListener('abort', clearPending);
+      clearPending();
     }
+    addMessage('AI 답변', data.answer, 'assistant');
+    messages.push(message, {role: 'assistant', content: data.answer});
+    if (messages.length > CHAT_CONTEXT_TURNS * 2) messages.splice(0, 2);
+    return '답변을 받았습니다.';
   }
 
   consent.checked = false;
