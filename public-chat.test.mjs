@@ -277,14 +277,22 @@ test('shows a pending reply only for an authorized request and removes it on fai
   assert.equal(await aborted, '');
   assert.ok(history.children.every(entry => /\bchat-message-user\b/.test(entry.className)));
 
-  const original = Object.getOwnPropertyDescriptor(AbortSignal, 'any');
-  Object.defineProperty(AbortSignal, 'any', {...original, value: undefined});
-  try {
-    const before = calls.length;
-    assert.match(await chat.complete('older browser', true, signal), /AI 답변을 받지 못했습니다/);
-    assert.equal(pendingReplies().length, 0);
-    assert.equal(calls.length, before);
-  } finally {
-    Object.defineProperty(AbortSignal, 'any', original);
+});
+
+test('logs in and sends a question without modern AbortSignal helpers', async t => {
+  const {chat, calls, element, invite, acceptConsent, login, setReply} = setup(t, endpoint);
+  for (const name of ['any', 'timeout']) {
+    const original = Object.getOwnPropertyDescriptor(AbortSignal, name);
+    Object.defineProperty(AbortSignal, name, {...original, value: undefined});
+    t.after(() => Object.defineProperty(AbortSignal, name, original));
   }
+  invite.value = inviteCode;
+  setReply(() => new Response(null, {status: 204}));
+  await login();
+  assert.equal(calls.length, 1, 'login must reach the server');
+  assert.equal(element('chat-login').hidden, true);
+  acceptConsent();
+  setReply(() => Response.json({answer: 'test reply'}));
+  assert.equal(await chat.complete('older browser', true, signal), '답변을 받았습니다.');
+  assert.equal(calls.length, 2);
 });

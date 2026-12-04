@@ -2,6 +2,23 @@ import {CHAT_CONTEXT_TURNS, CHAT_MESSAGE_LIMIT} from './core.mjs';
 
 const publicRequest = {method: 'POST', mode: 'cors', credentials: 'omit', redirect: 'error', cache: 'no-store'};
 
+function requestDeadline(ms, ...parents) {
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  const timer = setTimeout(abort, ms);
+  for (const parent of parents) {
+    if (parent.aborted) abort();
+    else parent.addEventListener('abort', abort, {once: true});
+  }
+  return {
+    signal: controller.signal,
+    dispose() {
+      clearTimeout(timer);
+      for (const parent of parents) parent.removeEventListener('abort', abort);
+    }
+  };
+}
+
 export function setupChat({onLogout, onStart} = {}) {
   const $ = id => document.getElementById(id);
   const history = $('chat-history'), consentDialog = $('chat-consent-dialog');
@@ -85,8 +102,9 @@ export function setupChat({onLogout, onStart} = {}) {
     invite.disabled = loginButton.disabled = true;
     loginStatus.textContent = '초대 코드를 확인하고 있습니다.';
     const unavailable = '로그인할 수 없습니다. 잠시 후 다시 시도해 주세요.';
+    const deadline = requestDeadline(10_000, controller.signal);
     try {
-      const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(10_000)]);
+      const {signal} = deadline;
       const response = await fetch(authEndpoint, {
         ...publicRequest, headers: {Authorization: `Bearer ${code}`}, signal
       });
@@ -107,6 +125,7 @@ export function setupChat({onLogout, onStart} = {}) {
     } catch {
       if (loginRequest === controller) loginStatus.textContent = unavailable;
     } finally {
+      deadline.dispose();
       if (loginRequest === controller) {
         loginRequest = null;
         invite.disabled = loginButton.disabled = false;
@@ -118,13 +137,16 @@ export function setupChat({onLogout, onStart} = {}) {
   async function detectServer() {
     const {protocol, hostname} = window.location;
     if (protocol !== 'http:' || hostname !== '127.0.0.1') return;
+    const deadline = requestDeadline(3000);
     try {
       const response = await fetch('./index.html', {
-        method: 'HEAD', cache: 'no-store', mode: 'same-origin', signal: AbortSignal.timeout(3000)
+        method: 'HEAD', cache: 'no-store', mode: 'same-origin', signal: deadline.signal
       });
       available = response.ok && response.headers.get('X-Whisper-Local-Chat') === '1';
     } catch {
       return;
+    } finally {
+      deadline.dispose();
     }
     showChat();
   }
@@ -164,12 +186,12 @@ export function setupChat({onLogout, onStart} = {}) {
 
     const message = {role: 'user', content};
     const activeSession = session;
-    let requestSignal, pending, data;
+    const deadline = activeSession ? requestDeadline(25_000, signal, activeSession.controller.signal) : requestDeadline(25_000, signal);
+    const requestSignal = deadline.signal;
+    let pending, data;
     const clearPending = () => pending?.remove();
     try {
-      const signals = [signal, AbortSignal.timeout(25_000)];
-      if (activeSession) signals.push(activeSession.controller.signal);
-      requestSignal = AbortSignal.any(signals);
+
       pending = addMessage('AI 답변', '답변 중…', 'assistant', true);
       requestSignal.addEventListener('abort', clearPending, {once: true});
       const headers = {'Content-Type': 'application/json'};
@@ -189,7 +211,8 @@ export function setupChat({onLogout, onStart} = {}) {
       return endpoint ? 'AI 답변을 받지 못했습니다. 다시 시도해 주세요.' :
         'AI 답변을 받지 못했습니다. 로컬 서버를 확인한 뒤 다시 말해 주세요.';
     } finally {
-      requestSignal?.removeEventListener('abort', clearPending);
+      deadline.dispose();
+      requestSignal.removeEventListener('abort', clearPending);
       clearPending();
     }
     addMessage('AI 답변', data.answer, 'assistant');
