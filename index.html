@@ -1,95 +1,48 @@
 <!doctype html>
-<html lang="ko"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Whisper 실시간 자막</title><link rel="stylesheet" href="./style.css"></head>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="whisper-chat-endpoint" content="https://whisper-live-chat.whisper-live-demo.workers.dev/api/chat">
+  <title>Whisper 음성 질문</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
 <body>
   <svg class="symbols" aria-hidden="true" xmlns="http://www.w3.org/2000/svg"><defs>
     <symbol id="i-mic" viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5.5 10.5v1a6.5 6.5 0 0 0 13 0v-1M12 18v3m-3 0h6"/></symbol>
-    <symbol id="i-stop" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="2"/></symbol>
     <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 22s7-3.5 7-10V5l-7-3-7 3v7c0 6.5 7 10 7 10Z"/><path d="m9 12 2 2 4-4"/></symbol>
-    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h3l2-5 3 10 3-13 3 13 2-5h2"/></symbol>
-    <symbol id="i-cc" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 10H8v4h2m6-4h-2v4h2"/></symbol>
-    <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><ellipse cx="12" cy="12" rx="4" ry="9"/><path d="M3 12h18"/></symbol>
-    <symbol id="i-history" viewBox="0 0 24 24"><path d="M4 5v5h5m-5 0a8.5 8.5 0 1 1 .3 6m7.7-8v5l3 1.5"/></symbol>
-    <symbol id="i-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/></symbol>
-    <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M5 15v5h14v-5"/></symbol>
-    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
-    <symbol id="i-file" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="m10 9 5 3-5 3Z"/></symbol>
+    <symbol id="i-activity" viewBox="0 0 24 24"><path d="M3 12h3l2-5 5 10 2-5h6"/></symbol>
   </defs></svg>
   <main class="studio" id="studio" data-state="idle">
     <header>
       <div class="brand"><span class="mark"><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg></span><h1>Whisper Studio</h1></div>
-      <span class="privacy"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>브라우저 내 처리</span>
+      <span class="privacy"><svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>음성은 브라우저에서 처리</span>
     </header>
-    <nav class="mode-controls" aria-label="입력 모드">
-      <button type="button" id="mode-mic" aria-controls="mic-panel" aria-pressed="true"><svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg>실시간 자막</button>
-      <button type="button" id="mode-file" aria-controls="file-panel" aria-pressed="false"><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg>영상 자막</button>
-    </nav>
-    <div id="mic-panel">
-    <section class="captions" aria-label="자막">
-      <div class="monitor">
-        <div class="monitor-head"><span><svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg>마이크 입력</span><p id="status" role="status">시작을 누르면 모델을 불러옵니다.</p></div>
-        <div id="wave" aria-hidden="true"></div>
+    <section class="question" aria-labelledby="question-heading">
+      <h2 id="question-heading">음성으로 질문하기</h2>
+      <p class="note">말을 마치고 약 2초 쉬면 녹음이 자동으로 끝납니다.</p>
+      <label id="chat-invite-row" class="invite" hidden>
+        <span>AI 답변 초대 코드</span>
+        <input id="chat-invite" type="password" autocomplete="off" spellcheck="false" disabled>
+      </label>
+      <label id="chat-consent-row" class="consent" hidden>
+        <input id="chat-consent" type="checkbox" autocomplete="off" aria-describedby="chat-privacy" disabled>
+        <span>전사된 질문 자동 전송에 동의</span>
+      </label>
+      <p id="chat-privacy" class="note">동의하면 현재 질문과 최근 대화 최대 5턴의 텍스트를 AI 서버를 통해 OpenAI로 보냅니다. 마이크 원본 음성은 브라우저 안에만 남습니다.</p>
+      <p id="chat-local-help" class="note">현재 로컬 전사만 사용할 수 있습니다. AI 답변을 받으려면 <code>OPENAI_API_KEY</code>를 설정하고 <code>node server.mjs</code>를 실행한 뒤 <code>http://127.0.0.1:8080/</code>을 여세요.</p>
+      <div class="controls">
+        <select id="language" aria-label="인식 언어"><option value="korean">한국어</option><option value="english">영어</option></select>
+        <button type="button" id="start"><svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg>말하기</button>
+        <button type="button" id="cancel" hidden>취소</button>
       </div>
-      <div class="live-caption">
-        <h2><svg class="icon" aria-hidden="true"><use href="#i-cc"/></svg>최신 확정 자막</h2>
-        <p id="latest" aria-live="polite"></p>
-        <p class="empty">아직 확정된 자막이 없어요.</p>
-        <p id="partial" aria-label="임시 자막"></p>
-      </div>
-      <section class="history" aria-labelledby="history-title">
-        <h2 id="history-title"><svg class="icon" aria-hidden="true"><use href="#i-history"/></svg>이전 자막</h2>
-        <div id="final"></div>
-        <p class="empty">이전 자막이 여기에 쌓여요.</p>
-      </section>
+      <p id="status" class="note" role="status">처음 말하기를 누르면 Whisper 모델을 다운로드합니다.</p>
     </section>
-    <section aria-label="녹음" class="controls">
-      <label class="language"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg><select id="language" aria-label="인식 언어"><option value="korean">한국어</option><option value="english">English</option></select></label>
-      <button type="button" id="start"><svg class="icon" aria-hidden="true"><use href="#i-mic"/></svg>마이크 시작</button>
-      <button type="button" id="stop" disabled><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg>녹음 중지</button>
+    <section class="chat-history" aria-labelledby="chat-history-heading">
+      <h2 id="chat-history-heading">대화 기록</h2>
+      <div id="chat-history" role="log" aria-labelledby="chat-history-heading"></div>
+      <p class="note empty">아직 기록이 없어요.</p>
     </section>
-    <section class="caption-tools" id="caption-tools" aria-label="자막 관리" hidden>
-      <div class="tool-buttons">
-        <button type="button" id="copy-captions"><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>전체 복사</button>
-        <button type="button" id="download-captions"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>TXT 저장</button>
-        <button type="button" id="new-session"><svg class="icon" aria-hidden="true"><use href="#i-plus"/></svg>새 세션</button>
-      </div>
-      <p id="caption-feedback" role="status"></p>
-    </section>
-    </div>
-    <section id="file-panel" class="file-panel" aria-labelledby="file-heading" hidden>
-      <h2 id="file-heading"><svg class="icon" aria-hidden="true"><use href="#i-file"/></svg>영상 자막 만들기</h2>
-      <p id="file-limits" class="file-note">MP4는 영상 위에 자막을 표시해요. MP3·WAV는 텍스트로 전사해요. 최대 5분, 60 MB.</p>
-      <label for="file-input" class="file-label">영상 또는 음성 파일 선택</label>
-      <input id="file-input" type="file" accept=".mp4,.mp3,.wav,video/mp4,audio/mpeg,audio/wav" aria-describedby="file-limits">
-      <div class="file-preview" id="file-preview" hidden>
-        <div id="file-video-stage" class="file-video-stage" hidden>
-          <video id="file-video" controls playsinline preload="metadata" aria-label="선택한 영상 미리보기" hidden></video>
-          <div id="file-video-caption" class="file-video-caption" hidden></div>
-        </div>
-        <audio id="file-audio" controls preload="metadata" aria-label="선택한 음성 미리보기" hidden></audio>
-        <div id="file-subtitle-controls" class="file-subtitle-controls" hidden>
-          <label><input id="file-show-captions" type="checkbox" checked disabled> 영상에 자막 표시</label>
-          <span id="file-cue-hint">재생하면 자막을 자동으로 만들어요.</span>
-        </div>
-      </div>
-      <div class="file-buttons">
-        <label class="language"><svg class="icon" aria-hidden="true"><use href="#i-globe"/></svg><select id="file-language" aria-label="파일 인식 언어"><option value="korean">한국어</option><option value="english">English</option></select></label>
-        <button type="button" id="file-start" disabled hidden><svg class="icon" aria-hidden="true"><use href="#i-activity"/></svg>전사 시작</button>
-        <button type="button" id="file-cancel" disabled><svg class="icon" aria-hidden="true"><use href="#i-stop"/></svg>취소</button>
-      </div>
-      <p id="file-status" role="status">파일을 선택하세요.</p>
-      <progress id="file-progress" value="0" max="100" aria-label="파일 전사 진행률"></progress>
-      <section class="file-output" aria-labelledby="file-output-heading">
-        <h3 id="file-output-heading">전사 결과</h3>
-        <pre id="file-result"></pre>
-        <p class="empty">전사한 내용이 여기에 표시돼요.</p>
-        <div class="file-buttons">
-          <button type="button" id="file-copy" disabled><svg class="icon" aria-hidden="true"><use href="#i-copy"/></svg>전체 복사</button>
-          <button type="button" id="file-download" disabled><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg>TXT 저장</button>
-        </div>
-        <p id="file-feedback" role="status"></p>
-      </section>
-    </section>
-    <footer>첫 실행 때 모델을 다운로드합니다. 마이크 음성과 선택한 파일은 서버에 전송하지 않습니다.</footer>
   </main>
   <script type="module" src="./app.mjs"></script>
 </body>

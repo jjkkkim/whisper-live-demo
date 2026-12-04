@@ -1,12 +1,32 @@
-# Whisper 실시간 자막 데모
+# Whisper Studio
 
-브라우저에서 Whisper tiny를 실행하는 마이크 자막 데모입니다. 한국어 또는 영어를 선택하고 **마이크 시작**을 누르세요. 발화 중에는 임시 자막을, 잠깐 쉬거나 중지하면 확정 자막을 표시합니다. 속도와 정확도는 PC와 마이크 환경에 따라 달라집니다. 최신 Chrome/Edge를 권장합니다.
+브라우저의 Whisper tiny로 한국어 또는 영어 질문을 전사하고, 동의하면 OpenAI 답변을 받는 데모입니다. 최신 Chrome/Edge를 권장합니다.
 
-**영상 자막**에서는 MP4 영상(예: H.264/AAC)을 선택하고, 한국어 또는 영어를 고른 뒤 재생을 누르면 자막이 자동으로 생성됩니다. 첫 구간이 준비되면 영상이 재생되고, 뒤쪽 자막은 재생 중에 계속 생성됩니다. 아직 자막이 준비되지 않은 구간에서는 잠깐 멈췄다가 이어서 재생합니다. MP3·WAV에는 오디오 재생과 텍스트 전사를 제공합니다. 파일당 최대 5분·60 MB이며 브라우저에서 지원하지 않는 코덱은 읽지 못할 수 있습니다. 전사 결과는 복사하거나 TXT로 내려받을 수 있습니다.
+## 로컬 실행
 
-첫 실행에는 공개 모델 및 런타임 파일을 다운로드합니다. 마이크 오디오와 선택한 파일은 로컬 브라우저에서만 처리하며 앱이 서버로 전송하지 않습니다. HTTPS 또는 localhost가 필요합니다.
+AI 답변을 사용하려면 서버를 실행할 셸에서만 `OPENAI_API_KEY` 환경 변수를 설정하세요.
 
-- 테스트: `node --test test.mjs`
-- 로컬 실행: `python -m http.server 8080 --bind 127.0.0.1` → `http://127.0.0.1:8080/`
-- 배포: GitHub Pages, `main` 브랜치의 `/`.
-- 런타임: Hugging Face Transformers.js 3.8.1, Xenova/whisper-tiny (WASM q8).
+```powershell
+$env:OPENAI_API_KEY = Read-Host 'OpenAI API 키' -MaskInput
+node server.mjs
+```
+
+위 예시는 PowerShell 7에서 실행합니다. 브라우저에서 [http://127.0.0.1:8080/](http://127.0.0.1:8080/)을 여세요. 서버 키가 없거나 정적 페이지에 Worker 주소가 설정되어 있지 않으면 같은 화면에서 로컬 전사를 사용할 수 있습니다.
+
+**말하기**를 누르고 질문한 뒤 약 2초 쉬면 자동으로 녹음을 마칩니다. 자동 전송에 동의한 경우 모든 구간의 전사가 준비된 뒤 현재 질문과 최근 대화 최대 5턴의 텍스트를 OpenAI로 한 번 보냅니다. 마이크 원본 음성은 브라우저에서 처리합니다. 후속 질문은 다시 **말하기**를 누르세요. 답변의 **읽어주기**는 선택입니다.
+
+말소리를 6초 동안 감지하지 못하거나 녹음이 45초를 넘기면 전송 없이 종료합니다. 전사 중까지 **취소**할 수 있습니다. 처음 마이크를 켤 때 공개 모델과 런타임을 다운로드합니다. 마이크 사용에는 HTTPS 또는 로컬 주소가 필요합니다.
+
+## GitHub Pages에서 AI 답변 활성화
+
+프런트엔드는 기존 [GitHub Pages](https://jjkkkim.github.io/whisper-live-demo/)를 사용합니다. `index.html`의 `whisper-chat-endpoint`가 배포된 Worker를 가리킵니다. 공개 페이지에서 초대 코드를 입력하고 자동 전송에 동의하면 AI 답변을 받을 수 있습니다.
+
+1. 배포 승인을 받은 뒤 Cloudflare Workers 프로젝트를 구성합니다. 모듈 진입점은 `worker.mjs`이며 `chat-api.mjs`와 `core.mjs`를 함께 번들링합니다. 이 저장소에는 Wrangler 설정 파일이 없습니다.
+2. Worker Secrets에 `OPENAI_API_KEY`와 `WHISPER_INVITE_CODE`를 등록합니다. 초대 코드는 암호학적으로 안전한 난수로 만든 24자 이상의 영문자, 숫자, `_`, `-` 조합을 사용하고 초대 대상에게만 전달합니다.
+3. Cloudflare Rate Limiting 바인딩 `INVITE_LIMIT`과 `CHAT_LIMIT`을 서로 다른 네임스페이스로 설정합니다. 전자는 인증 전에 `CF-Connecting-IP`별로 검사하고, 해당 헤더를 사용할 수 없으면 고정 키를 공유합니다. 후자는 인증에 성공한 모든 요청이 하나의 키를 공유합니다. 카운터는 Cloudflare 위치별로 집계되며 제한은 근사치입니다. [Cloudflare Rate Limiting 문서](https://developers.cloudflare.com/workers/runtime-apis/bindings/rate-limit/)
+4. Worker를 배포하고 Cloudflare에서 실제 `workers.dev` 주소를 확인합니다. `/api/chat`의 `OPTIONS` 응답이 정확히 `https://jjkkkim.github.io` 출처에 `POST`, `Authorization`, `Content-Type`을 허용하는지 확인합니다. 같은 출처에서 초대 코드 없이 보낸 `POST /api/chat`이 `401`을 반환하는지 확인하면 OpenAI를 호출하지 않고 연결과 설정을 점검할 수 있습니다.
+5. `index.html`의 `whisper-chat-endpoint`에 확인한 전체 HTTPS `/api/chat` URL을 입력한 뒤 GitHub Pages를 게시합니다. 표준 `workers.dev` 주소에 `/api/chat` 경로를 붙인 URL을 사용합니다. 초대 코드나 쿼리 문자열은 URL에 넣지 않습니다.
+
+공개 페이지에서는 초대 코드 입력 후 자동 전송에 동의하면 전사된 질문과 최근 대화 최대 5턴을 전송합니다. 초대 코드는 페이지가 열려 있는 동안 암호 입력란에만 유지되며, 요청 시 Worker에 `Authorization` 헤더로 전달됩니다. Worker가 OpenAI에 전달하는 데이터는 대화 텍스트이며 Responses 요청에는 `store: false`를 지정합니다.
+
+테스트는 `node --test`로 실행합니다. Worker와 로컬 서버 테스트는 OpenAI 응답을 모의 처리합니다.

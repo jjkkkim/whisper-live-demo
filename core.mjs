@@ -1,3 +1,6 @@
+export const CHAT_MESSAGE_LIMIT=4000;
+export const CHAT_CONTEXT_TURNS=5;
+
 export class Resampler {
   constructor(rate) { this.rate=rate; this.phase=0; this.sum=0; this.count=0; }
   feed(input,emit) {
@@ -7,18 +10,21 @@ export class Resampler {
     }
   }
 }
+export function isSpeechFrame(frame) {
+  return frame.reduce((energy, sample) => energy + sample * sample, 0) >= .012 ** 2 * frame.length;
+}
+
 export class Segmenter {
   id=0; chunks=[]; lead=[]; length=0; quiet=0; voiced=0; last=0;
-  feed(frame) {
-    const rms=Math.sqrt(frame.reduce((s,x)=>s+x*x,0)/frame.length);
-    const voice=rms>=.012;
+  constructor({partials=true}={}) { this.partials=partials; }
+  feed(frame, voice=isSpeechFrame(frame)) {
     if(!this.length && !voice) { this.lead.push(frame); if(this.lead.length>2) this.lead.shift(); return []; }
     if(!this.length) { this.id++; this.chunks=this.lead; this.lead=[]; this.length=this.chunks.reduce((s,x)=>s+x.length,0); }
     this.chunks.push(frame); this.length+=frame.length;
     this.quiet=voice?0:this.quiet+frame.length;
     if(voice) this.voiced+=frame.length;
     if(this.quiet>=9600 || this.length>=128000) return this.finish();
-    if(voice && this.voiced>=24000 && this.length-this.last>=24000) { this.last=this.length; return [this.event('partial')]; }
+    if(this.partials && voice && this.voiced>=24000 && this.length-this.last>=24000) { this.last=this.length; return [this.event('partial')]; }
     return [];
   }
   event(kind) {
